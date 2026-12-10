@@ -35,7 +35,9 @@ class CollectionService(BaseService[IDLoader[CollectionModel]]):
     def IsOwner(cls, ctx, owner_id) -> bool:
         """Vrátí True, pokud je přihlášený uživatel vlastníkem; nepřihlášený = False."""
         try:
-            return owner_id is not None and owner_id == get_user_id(ctx)
+            user_id = get_user_id(ctx)  # pokud je to IDType, vezmeme jeho hodnotu
+            print(f"IsOwner: owner_id={owner_id}, user_id={user_id}")
+            return owner_id is not None and f'{owner_id}' == f'{user_id}'
         except ServiceExceptionWithCode:
             return False
 

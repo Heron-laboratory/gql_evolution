@@ -20,6 +20,10 @@ class OnlyForOwner(BasePermission):
     message = 'Only the owner of the collection (or its item) can read this attribute'
 
     def has_permission(self, source: typing.Any, info: typing.Any, **kwargs) -> bool:
-        owner_id = source.get_db_value('owner_id') if source is not None else None
+        owner_id = getattr(source, 'owner_id') if source is not None else None
         service_ctx = info.ServiceCtx
         return service_ctx.Services.CollectionService.IsOwner(service_ctx, owner_id)
+
+
+    def on_unauthorized(self):
+        return None  # TODO: return a proper error object, not just None;

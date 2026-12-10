@@ -9,6 +9,7 @@ import pytest
 from src.GraphTypeDefinitions.Domain_Collections.permissions import ENTITY_TYPE_ADMIN_ROLES
 from src.ServiceDefinitions.Domain_Collections import errors
 from tests.support.asserts import assert_delete, assert_insert, assert_read, assert_typename_with_error, assert_update
+from tests.support.fake_permissions_extension import FakeRolePermissionSchemaExtension
 
 
 def make_user(role_name: str | None = None) -> dict:
@@ -119,7 +120,7 @@ mutation CollectionItemDelete($collectionItem: CollectionItemDeleteGQLModel!) {
 
 ORDERED_ITEMS = """
 query Ordered($id: UUID!) {
-  collectionById(id: $id) { __typename id lastchange itemsOrdered { id position entityId } }
+  collectionById(id: $id) { __typename id lastchange itemsOrdered { id position entityId lastchange } }
 }
 """
 
@@ -210,7 +211,16 @@ async def test_gql_collection_crud_and_ownership_explicit(SchemaExecutor, AsUser
 
     # Atributy soukromé kolekce cizinec nevidí (permission OnlyForOwner).
     hidden = await SchemaExecutor("query C($id: UUID!) { collectionById(id: $id) { id name } }", {"id": collection["id"]})
-    assert hidden.get("errors")
+    assert hidden.get("errors") is None
+    assert hidden["data"]["collectionById"]["name"] is None
+    hidden_items = await SchemaExecutor(
+        "query P($where: CollectionInputFilter) { collectionPage(limit: 100, where: $where) { id items { id } itemsOrdered { id } } }",
+        {"where": {"owner_id": {"_eq": owner["id"]}}},
+    )
+    assert hidden_items.get("errors") is None
+    hidden_collection = next(row for row in hidden_items["data"]["collectionPage"] if row["id"] == collection["id"])
+    assert hidden_collection["items"] is None
+    assert hidden_collection["itemsOrdered"] is None
 
     AsUser(owner)
     visible = await SchemaExecutor("query C($id: UUID!) { collectionById(id: $id) { __typename id lastchange name } }", {"id": collection["id"]})
@@ -223,7 +233,7 @@ async def test_gql_collection_crud_and_ownership_explicit(SchemaExecutor, AsUser
 
 @pytest.mark.explicit
 @pytest.mark.asyncio
-async def test_gql_collection_items_add_move_remove_explicit(SchemaExecutor, AsUser):
+async def test_gql_collection_items_add_move_remove_explicit(SchemaExecutor, AsUser, monkeypatch):
     """Scénář ze zadání: kolekce s položkami různých typů, přidávání, řazení a odebírání."""
     AsUser(ADMIN)
     project_type = await insert_entity_type(SchemaExecutor, name="pytest Projekt")
@@ -231,6 +241,11 @@ async def test_gql_collection_items_add_move_remove_explicit(SchemaExecutor, AsU
 
     AsUser(make_user())
     collection = await insert_collection(SchemaExecutor, name="Oblíbené")
+
+    async def fail_if_role_loader_is_used(self, key):
+        raise AssertionError("Owner-protected collection mutations must not query RBAC roles")
+
+    monkeypatch.setattr(FakeRolePermissionSchemaExtension, "load", fail_if_role_loader_is_used)
 
     first = assert_insert(await insert_item(SchemaExecutor, collection["id"], project_type["id"]))
     second = assert_insert(await insert_item(SchemaExecutor, collection["id"], grant_type["id"]))
@@ -253,18 +268,25 @@ async def test_gql_collection_items_add_move_remove_explicit(SchemaExecutor, AsU
     assert ordered[0]["id"] == inserted_first["id"]
 
     # Přesun poslední položky na začátek.
-    moved = assert_update(await SchemaExecutor(ITEM_UPDATE, {"collectionItem": {"id": third["id"], "lastchange": third["lastchange"], "position": 1}}))
+    stale_move = await SchemaExecutor(ITEM_UPDATE, {"collectionItem": {"id": third["id"], "lastchange": third["lastchange"], "position": 1}})
+    assert_typename_with_error(stale_move, code=errors.ITEM_CONFLICT)
+    third_current = next(item for item in ordered if item["id"] == third["id"])
+    moved = assert_update(await SchemaExecutor(ITEM_UPDATE, {"collectionItem": {"id": third["id"], "lastchange": third_current["lastchange"], "position": 1}}))
     assert moved["position"] == 1
     ordered = assert_read(await SchemaExecutor(ORDERED_ITEMS, {"id": collection["id"]}))["itemsOrdered"]
     assert ordered[0]["id"] == third["id"]
     assert [i["position"] for i in ordered] == [1, 2, 3, 4]
+    assert moved["lastchange"] == next(item for item in ordered if item["id"] == third["id"])["lastchange"]
 
     bad_move = await SchemaExecutor(ITEM_UPDATE, {"collectionItem": {"id": third["id"], "lastchange": moved["lastchange"], "position": 50}})
     assert_typename_with_error(bad_move, code=errors.ITEM_INVALID_POSITION)
 
-    # Odebrání zacelí mezeru v pozicích.
-    assert_delete(await SchemaExecutor(ITEM_DELETE, {"collectionItem": {"id": first["id"], "lastchange": first["lastchange"]}}))
+    # Smazání téže položky po přesunu zacelí mezeru v pozicích.
+    assert_delete(await SchemaExecutor(ITEM_DELETE, {"collectionItem": {"id": third["id"], "lastchange": moved["lastchange"]}}))
+    missing_item = await SchemaExecutor(ITEM_DELETE, {"collectionItem": {"id": third["id"], "lastchange": moved["lastchange"]}})
+    assert_typename_with_error(missing_item, code=errors.ITEM_NOT_FOUND)
     ordered = assert_read(await SchemaExecutor(ORDERED_ITEMS, {"id": collection["id"]}))["itemsOrdered"]
+    assert third["id"] not in [item["id"] for item in ordered]
     assert [i["position"] for i in ordered] == [1, 2, 3]
 
     # Filtr na vektorový atribut items.

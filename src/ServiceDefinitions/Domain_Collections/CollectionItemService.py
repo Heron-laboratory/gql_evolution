@@ -1,5 +1,5 @@
-import uuid
-from sqlalchemy import select, update
+import types
+from sqlalchemy import select
 from uoishelpers.dataloaders.IDLoader import IDLoader
 
 from src.DBDefinitions import CollectionItemModel
@@ -41,12 +41,22 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
         if row.position == position:
             return row
         loader = await cls.getLoader(ctx)
-        model = loader.getModel()
-        await ctx.session.execute(
-            update(model).where(model.id == row.id).values(position=position)
+        updated_row = await loader.update(
+            entity=types.SimpleNamespace(
+                id=row.id,
+                lastchange=row.lastchange,
+                position=position,
+            )
         )
-        row.position = position   # drží lokální objekt v souladu s databází
-        return row
+        if updated_row is None:
+            raise ServiceExceptionWithCode(
+                "Collection item was changed by someone else",
+                code=errors.ITEM_CONFLICT,
+                location="_set_position",
+            )
+        row.position = updated_row.position
+        row.lastchange = updated_row.lastchange
+        return updated_row
 
     @classmethod
     async def _apply_order(cls, ctx, ordered: list):
@@ -59,7 +69,7 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
     async def AddItem(cls, ctx, entity):
         """Přidá položku. position=None => na konec; jinak vloží a posune ostatní."""
         user_id = get_user_id(ctx)
-        await ctx.Services.CollectionService.EnsureOwner(ctx, entity.collection_id)
+        collection = await ctx.Services.CollectionService.EnsureOwner(ctx, entity.collection_id)
 
         # --- validace (před jakýmkoli zápisem) ---
         if entity.entity_id is None:
@@ -87,6 +97,7 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
         for row in items[target - 1:]:            # posun ostatních o +1
             await cls._set_position(ctx, row, row.position + 1)
         entity.owner_id = user_id
+        entity.rbacobject_id = collection.rbacobject_id or collection.id
         entity.position = target
         return await cls.Create(ctx, entity)
 
@@ -94,6 +105,7 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
     async def RemoveItem(cls, ctx, entity):
         """Smaže položku a zacelí mezeru v pozicích."""
         item = await cls._load_owned_item(ctx, entity.id)
+        cls._ensure_lastchange(entity, item)
         items = await cls.GetOrdered(ctx, item.collection_id)
         remaining = [i for i in items if i.id != item.id]
         result = await cls.Delete(ctx, entity)
@@ -104,6 +116,7 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
     async def MoveItem(cls, ctx, entity, new_position: int):
         """Přesune položku na new_position (1..n), ostatní se přeskládají."""
         item = await cls._load_owned_item(ctx, entity.id)
+        cls._ensure_lastchange(entity, item)
         items = await cls.GetOrdered(ctx, item.collection_id)
         if new_position < 1 or new_position > len(items):
             raise ServiceExceptionWithCode(
@@ -125,11 +138,29 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
     # ---------- pomocné ----------
     @classmethod
     async def _load_owned_item(cls, ctx, item_id):
-        # loader.load(None) vyhazuje TypeError, proto None zachytíme dřív
-        item = None if item_id is None else await cls.ReadById(ctx, item_id)
+        item = None
+        if item_id is not None:
+            loader = await cls.getLoader(ctx)
+            model = loader.getModel()
+            statement = (
+                select(model)
+                .where(model.id == item_id)
+                .execution_options(populate_existing=True)
+            )
+            item = (await ctx.session.execute(statement)).scalar_one_or_none()
         if item is None:
             raise ServiceExceptionWithCode(
                 "Collection item not found", code=errors.ITEM_NOT_FOUND, location="_load_owned_item"
             )
         await ctx.Services.CollectionService.EnsureOwner(ctx, item.collection_id)
         return item
+
+    @classmethod
+    def _ensure_lastchange(cls, entity, item):
+        lastchange = getattr(entity, "lastchange", None)
+        if lastchange is not None and lastchange != item.lastchange:
+            raise ServiceExceptionWithCode(
+                "Collection item was changed by someone else",
+                code=errors.ITEM_CONFLICT,
+                location="CollectionItemService",
+            )

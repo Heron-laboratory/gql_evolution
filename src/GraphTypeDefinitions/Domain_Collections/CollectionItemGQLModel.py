@@ -3,9 +3,6 @@ import typing
 
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
-from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
-from uoishelpers.gqlpermissions.RbacProviderExtension import RbacProviderExtension
-from uoishelpers.gqlpermissions.UserRoleProviderExtension import UserRoleProviderExtension
 from uoishelpers.resolvers import (
     DeleteError,
     InsertError,
@@ -140,19 +137,11 @@ class CollectionItemDeleteGQLModel:
 
 @strawberry.interface(description='CollectionItem mutations (allowed only for the owner of the collection)')
 class CollectionItemMutation:
-    from .CollectionGQLModel import CollectionGQLModel
-
     @strawberry.mutation(
         description='Add an entity to a collection (default: at the end, or at the requested position)',
         permission_classes=[OnlyForAuthentized],
-        extensions=[
-            UserRoleProviderExtension[InsertError, CollectionItemGQLModel](),
-            RbacProviderExtension[InsertError, CollectionItemGQLModel](),
-            LoadDataExtension[InsertError, CollectionItemGQLModel](getLoader=CollectionGQLModel.getLoader, primary_key_name='collection_id'),
-        ],
     )
-    async def collection_item_insert(self, info: ApplicationInfo, collection_item: CollectionItemInsertGQLModel, db_row: typing.Any, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Union[CollectionItemGQLModel, InsertError[CollectionItemGQLModel]]:
-        collection_item.rbacobject_id = rbacobject_id
+    async def collection_item_insert(self, info: ApplicationInfo, collection_item: CollectionItemInsertGQLModel) -> typing.Union[CollectionItemGQLModel, InsertError[CollectionItemGQLModel]]:
         service = info.ServiceCtx.Services.CollectionItemService
         return await service.ExecuteServiceMethod(
             service.AddItem(ctx=info.ServiceCtx, entity=collection_item),
@@ -163,33 +152,23 @@ class CollectionItemMutation:
     @strawberry.mutation(
         description='Move a collection item to a new position; the other items are reordered',
         permission_classes=[OnlyForAuthentized],
-        extensions=[
-            UserRoleProviderExtension[UpdateError, CollectionItemGQLModel](),
-            RbacProviderExtension[UpdateError, CollectionItemGQLModel](),
-            LoadDataExtension[UpdateError, CollectionItemGQLModel](),
-        ],
     )
-    async def collection_item_update(self, info: ApplicationInfo, collection_item: CollectionItemUpdateGQLModel, db_row: typing.Any, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Union[CollectionItemGQLModel, UpdateError[CollectionItemGQLModel]]:
+    async def collection_item_update(self, info: ApplicationInfo, collection_item: CollectionItemUpdateGQLModel) -> typing.Union[CollectionItemGQLModel, UpdateError[CollectionItemGQLModel]]:
         service = info.ServiceCtx.Services.CollectionItemService
         return await service.ExecuteServiceMethod(
             service.MoveItem(ctx=info.ServiceCtx, entity=collection_item, new_position=collection_item.position),
-            Error=service.CreateErrorCallback(ErrorClass=UpdateError[CollectionItemGQLModel], code=errors.GQL_ITEM_MOVE, location='collection_item_update', _input=collection_item, _entity=CollectionItemGQLModel.from_dataclass(db_row)),
+            Error=service.CreateErrorCallback(ErrorClass=UpdateError[CollectionItemGQLModel], code=errors.GQL_ITEM_MOVE, location='collection_item_update', _input=collection_item),
             OK=CollectionItemGQLModel.from_dataclass,
         )
 
     @strawberry.mutation(
         description='Remove an item from a collection; the gap in positions is closed',
         permission_classes=[OnlyForAuthentized],
-        extensions=[
-            UserRoleProviderExtension[DeleteError, CollectionItemGQLModel](),
-            RbacProviderExtension[DeleteError, CollectionItemGQLModel](),
-            LoadDataExtension[DeleteError, CollectionItemGQLModel](),
-        ],
     )
-    async def collection_item_delete(self, info: ApplicationInfo, collection_item: CollectionItemDeleteGQLModel, db_row: typing.Any, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Optional[DeleteError[CollectionItemGQLModel]]:
+    async def collection_item_delete(self, info: ApplicationInfo, collection_item: CollectionItemDeleteGQLModel) -> typing.Optional[DeleteError[CollectionItemGQLModel]]:
         service = info.ServiceCtx.Services.CollectionItemService
         return await service.ExecuteServiceMethod(
             service.RemoveItem(ctx=info.ServiceCtx, entity=collection_item),
-            Error=service.CreateErrorCallback(ErrorClass=DeleteError[CollectionItemGQLModel], code=errors.GQL_ITEM_DELETE, location='collection_item_delete', _input=collection_item, _entity=CollectionItemGQLModel.from_dataclass(db_row)),
+            Error=service.CreateErrorCallback(ErrorClass=DeleteError[CollectionItemGQLModel], code=errors.GQL_ITEM_DELETE, location='collection_item_delete', _input=collection_item),
             OK=lambda result: None,
         )

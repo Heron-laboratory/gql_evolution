@@ -12,6 +12,7 @@ ITEM_NOT_FOUND          = "2d95c7e1-a840-4f3b-b162-8e0d4a5f9c37"
 ITEM_DUPLICATE_ENTITY   = "91b6e3f4-0c7a-4d25-8f93-c2a1d5e8b074"
 ITEM_INVALID_POSITION   = "5a40d8c2-e1b9-4736-a0f5-7d3c9b2e1a86"
 ITEM_ENTITY_MISSING     = "c7e91a05-4f28-4b3d-96d1-e5a0b8f3c249"
+ITEM_CONFLICT           = "a61dbdfa-71a7-4690-8d0b-5ca4868183e4"
 ENTITY_TYPE_NOT_FOUND   = "f4a2b690-7d35-4e81-b9c0-1a8e6d3f5b72"
 ENTITY_TYPE_CYCLE       = "08d3e5a7-c192-4f64-a7b8-d6f0e2c91a35"
 ENTITY_TYPE_IN_USE      = "63c8f1d9-2a5e-4b07-8e34-9b1a7c0d5f28"
@@ -27,6 +28,7 @@ ERROR_CODES: dict[str, str] = {
     ITEM_DUPLICATE_ENTITY: "Tato entita už v kolekci je.",
     ITEM_INVALID_POSITION: "Pozice položky je mimo povolený rozsah.",
     ITEM_ENTITY_MISSING: "Chybí entity_id vkládané entity.",
+    ITEM_CONFLICT: "Položku kolekce mezitím změnil někdo jiný (zastaralý lastchange).",
     ENTITY_TYPE_NOT_FOUND: "Typ entity neexistuje.",
     ENTITY_TYPE_CYCLE: "Změna rodiče by vytvořila cyklus ve stromu typů.",
     ENTITY_TYPE_IN_USE: "Typ entity má potomky nebo je použit v položkách kolekcí.",

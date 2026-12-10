@@ -3,9 +3,6 @@ import typing
 
 import strawberry
 from uoishelpers.gqlpermissions import OnlyForAuthentized
-from uoishelpers.gqlpermissions.LoadDataExtension import LoadDataExtension
-from uoishelpers.gqlpermissions.RbacProviderExtension import RbacProviderExtension
-from uoishelpers.gqlpermissions.UserRoleProviderExtension import UserRoleProviderExtension
 from uoishelpers.resolvers import (
     DeleteError,
     InsertError,
@@ -65,7 +62,7 @@ class CollectionGQLModel(BaseGQLModel):
         permission_classes=[OnlyForAuthentized],
         resolver=ScalarResolver[UserGQLModel](fkey_field_name='owner_id'),
     )
-    items: typing.List[CollectionItemGQLModel] = strawberry.field(
+    items: typing.Optional[typing.List[CollectionItemGQLModel]] = strawberry.field(
         description='Items of the collection, filterable (use itemsOrdered when the order matters)',
         permission_classes=[OnlyForAuthentized, OnlyForOwner],
         resolver=VectorResolver[CollectionItemGQLModel](fkey_field_name='collection_id', whereType=CollectionItemInputFilter),
@@ -75,7 +72,7 @@ class CollectionGQLModel(BaseGQLModel):
         description='Items of the collection sorted by their position (1..n); the order is computed by the service',
         permission_classes=[OnlyForAuthentized, OnlyForOwner],
     )
-    async def items_ordered(self, info: ApplicationInfo) -> typing.List[CollectionItemGQLModel]:
+    async def items_ordered(self, info: ApplicationInfo) -> typing.Optional[typing.List[CollectionItemGQLModel]]:
         from .CollectionItemGQLModel import CollectionItemGQLModel as ItemModel
         rows = await info.ServiceCtx.Services.CollectionItemService.GetOrdered(info.ServiceCtx, self.id)
         return [ItemModel.from_dataclass(row) for row in rows]
@@ -141,33 +138,23 @@ class CollectionMutation:
     @strawberry.mutation(
         description='Update a Collection; only its owner may do it',
         permission_classes=[OnlyForAuthentized],
-        extensions=[
-            UserRoleProviderExtension[UpdateError, CollectionGQLModel](),
-            RbacProviderExtension[UpdateError, CollectionGQLModel](),
-            LoadDataExtension[UpdateError, CollectionGQLModel](),
-        ],
     )
-    async def collection_update(self, info: ApplicationInfo, collection: CollectionUpdateGQLModel, db_row: typing.Any, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Union[CollectionGQLModel, UpdateError[CollectionGQLModel]]:
+    async def collection_update(self, info: ApplicationInfo, collection: CollectionUpdateGQLModel) -> typing.Union[CollectionGQLModel, UpdateError[CollectionGQLModel]]:
         service = info.ServiceCtx.Services.CollectionService
         return await service.ExecuteServiceMethod(
             service.UpdateByOwner(ctx=info.ServiceCtx, entity=collection),
-            Error=service.CreateErrorCallback(ErrorClass=UpdateError[CollectionGQLModel], code=errors.GQL_COLLECTION_UPDATE, location='collection_update', _input=collection, _entity=CollectionGQLModel.from_dataclass(db_row)),
+            Error=service.CreateErrorCallback(ErrorClass=UpdateError[CollectionGQLModel], code=errors.GQL_COLLECTION_UPDATE, location='collection_update', _input=collection),
             OK=CollectionGQLModel.from_dataclass,
         )
 
     @strawberry.mutation(
         description='Delete a Collection including all its items; only its owner may do it',
         permission_classes=[OnlyForAuthentized],
-        extensions=[
-            UserRoleProviderExtension[DeleteError, CollectionGQLModel](),
-            RbacProviderExtension[DeleteError, CollectionGQLModel](),
-            LoadDataExtension[DeleteError, CollectionGQLModel](),
-        ],
     )
-    async def collection_delete(self, info: ApplicationInfo, collection: CollectionDeleteGQLModel, db_row: typing.Any, rbacobject_id: IDType, user_roles: typing.List[dict]) -> typing.Optional[DeleteError[CollectionGQLModel]]:
+    async def collection_delete(self, info: ApplicationInfo, collection: CollectionDeleteGQLModel) -> typing.Optional[DeleteError[CollectionGQLModel]]:
         service = info.ServiceCtx.Services.CollectionService
         return await service.ExecuteServiceMethod(
             service.DeleteByOwner(ctx=info.ServiceCtx, entity=collection),
-            Error=service.CreateErrorCallback(ErrorClass=DeleteError[CollectionGQLModel], code=errors.GQL_COLLECTION_DELETE, location='collection_delete', _input=collection, _entity=CollectionGQLModel.from_dataclass(db_row)),
+            Error=service.CreateErrorCallback(ErrorClass=DeleteError[CollectionGQLModel], code=errors.GQL_COLLECTION_DELETE, location='collection_delete', _input=collection),
             OK=lambda result: None,
         )

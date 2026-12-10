@@ -90,14 +90,15 @@ async def test_collection_update_and_delete_use_owner_methods():
     info = _info(CollectionService=service)
 
     updated = await CollectionMutation().collection_update(
-        info=info, collection=CollectionUpdateGQLModel(id=row.id, lastchange=NOW), db_row=row, rbacobject_id=uuid.uuid4(), user_roles=[])
+        info=info, collection=CollectionUpdateGQLModel(id=row.id, lastchange=NOW))
     deleted = await CollectionMutation().collection_delete(
-        info=info, collection=CollectionDeleteGQLModel(id=row.id, lastchange=NOW), db_row=row, rbacobject_id=uuid.uuid4(), user_roles=[])
+        info=info, collection=CollectionDeleteGQLModel(id=row.id, lastchange=NOW))
 
     assert isinstance(updated, CollectionGQLModel)
     assert deleted is None
     assert [name for name, _ in service.calls] == ['UpdateByOwner', 'DeleteByOwner']
-    assert isinstance(service.error_callbacks[0]['_entity'], CollectionGQLModel)
+    assert service.error_callbacks[0]['location'] == 'collection_update'
+    assert '_entity' not in service.error_callbacks[0]
 
 
 @pytest.mark.asyncio
@@ -108,11 +109,11 @@ async def test_collection_item_mutations_delegate_to_domain_methods():
 
     insert = CollectionItemInsertGQLModel(collection_id=uuid.uuid4(), entity_id=uuid.uuid4(), entity_type_id=uuid.uuid4())
     inserted = await CollectionItemMutation().collection_item_insert(
-        info=info, collection_item=insert, db_row=row, rbacobject_id=uuid.uuid4(), user_roles=[])
+        info=info, collection_item=insert)
     moved = await CollectionItemMutation().collection_item_update(
-        info=info, collection_item=CollectionItemUpdateGQLModel(id=row.id, lastchange=NOW, position=1), db_row=row, rbacobject_id=uuid.uuid4(), user_roles=[])
+        info=info, collection_item=CollectionItemUpdateGQLModel(id=row.id, lastchange=NOW, position=1))
     removed = await CollectionItemMutation().collection_item_delete(
-        info=info, collection_item=CollectionItemDeleteGQLModel(id=row.id, lastchange=NOW), db_row=row, rbacobject_id=uuid.uuid4(), user_roles=[])
+        info=info, collection_item=CollectionItemDeleteGQLModel(id=row.id, lastchange=NOW))
 
     assert isinstance(inserted, CollectionItemGQLModel) and isinstance(moved, CollectionItemGQLModel)
     assert removed is None

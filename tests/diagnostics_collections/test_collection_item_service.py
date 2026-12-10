@@ -1,5 +1,6 @@
 """Podrobné testy CollectionItemService (položky kolekce a jejich pořadí)."""
 
+import datetime
 import types
 import uuid
 
@@ -155,6 +156,7 @@ async def test_CollectionItemService__AddItem__first_item_gets_position_one_and_
     assert item.position == 1
     assert item.owner_id == OWNER_ID
     assert item.collection_id == coll.id
+    assert item.rbacobject_id == (coll.rbacobject_id or coll.id)
     assert item.entity_type_id == etype.id
 
 
@@ -346,6 +348,22 @@ async def test_CollectionItemService__RemoveItem__remove_only_item_leaves_empty_
     assert await db_items(coll_ctx, coll.id) == []
 
 
+async def test_CollectionItemService__MoveItem__reads_item_from_database_if_id_loader_misses(
+    coll_ctx, coll, etype, monkeypatch
+):
+    first, second = await fill(coll_ctx, coll, etype, 2)
+
+    async def miss_id_loader(item_id):
+        return None
+
+    monkeypatch.setattr(coll_ctx.loaders.CollectionItemModel, "load", miss_id_loader)
+
+    moved = await svc(coll_ctx).MoveItem(coll_ctx, ref(second), new_position=1)
+
+    assert moved.id == second.id
+    assert await ordered_ids(coll_ctx, coll.id) == [second.id, first.id]
+
+
 async def test_CollectionItemService__RemoveItem__unknown_item(coll_ctx):
     await assert_service_error(
         errors.ITEM_NOT_FOUND,
@@ -414,9 +432,39 @@ async def test_CollectionItemService__MoveItem__single_item_to_position_one(coll
 
 async def test_CollectionItemService__MoveItem__returns_item_with_new_position(coll_ctx, coll, etype):
     a, b, c = await fill(coll_ctx, coll, etype, 3)
+    original_lastchange = c.lastchange
     result = await svc(coll_ctx).MoveItem(coll_ctx, ref(c), new_position=1)
     assert result.id == c.id
     assert result.position == 1
+    assert result.lastchange > original_lastchange
+
+
+async def test_CollectionItemService__MoveItem__stale_lastchange_is_rejected(coll_ctx, coll, etype):
+    (item,) = await fill(coll_ctx, coll, etype, 1)
+    stale = item.lastchange - datetime.timedelta(seconds=1)
+    await assert_service_error(
+        errors.ITEM_CONFLICT,
+        svc(coll_ctx).MoveItem(
+            coll_ctx,
+            types.SimpleNamespace(id=item.id, lastchange=stale),
+            new_position=1,
+        ),
+        "MoveItem(zastaralý lastchange)",
+    )
+
+
+async def test_CollectionItemService__RemoveItem__stale_lastchange_is_rejected(coll_ctx, coll, etype):
+    (item,) = await fill(coll_ctx, coll, etype, 1)
+    stale = item.lastchange - datetime.timedelta(seconds=1)
+    await assert_service_error(
+        errors.ITEM_CONFLICT,
+        svc(coll_ctx).RemoveItem(
+            coll_ctx,
+            types.SimpleNamespace(id=item.id, lastchange=stale),
+        ),
+        "RemoveItem(zastaralý lastchange)",
+    )
+    assert await ordered_ids(coll_ctx, coll.id) == [item.id]
 
 
 @pytest.mark.parametrize("bad_position", [0, -1, 4])
