@@ -1,20 +1,26 @@
 """Oprávnění domény Collections.
 
-ENTITY_TYPE_ADMIN_ROLES:
-    Role smějící spravovat číselník typů entit (globální data, bez rodičovského objektu).
-    TODO (doménové rozhodnutí): název role nemá v repozitáři precedens; použita obecná role
-    UOIS „administrátor“ (stejně jako Tags). Po potvrzení stačí upravit tento seznam.
+Permission třídy samy nic nerozhodují, jen se ptají service vrstvy
+(CollectionService), aby byla pravidla na jediném místě.
 
 OnlyForOwner:
-    Atributová permission. Kolekce a jejich položky jsou soukromé; hodnotu atributu vidí jen vlastník.
-    Rozhodnutí „je to vlastník?“ dělá service (CollectionService.IsOwner), zde se jen volá.
+    Hodnotu atributu vidí jen vlastník. Používá se pro obsah kolekce (entity_id).
+
+OnlyForOwnerOrAdmin:
+    Hodnotu atributu vidí vlastník a administrátor. Používá se pro metadata
+    a strukturu kolekce (název, popis, barva, položky, pozice, typy).
+
+ENTITY_TYPE_ADMIN_ROLES:
+    Role smějící spravovat číselník typů entit. Je to tatáž role „administrátor“,
+    proto se přebírá z ServiceDefinitions/Domain_Collections/roles.py.
 """
 import typing
 
 from strawberry.permission import BasePermission
 
-ENTITY_TYPE_ADMIN_ROLES = ['administrátor']
+from src.ServiceDefinitions.Domain_Collections.roles import ADMIN_ROLES
 
+ENTITY_TYPE_ADMIN_ROLES = ADMIN_ROLES
 
 class OnlyForOwner(BasePermission):
     message = 'Only the owner of the collection (or its item) can read this attribute'
@@ -26,4 +32,17 @@ class OnlyForOwner(BasePermission):
 
 
     def on_unauthorized(self):
-        return None  # TODO: return a proper error object, not just None;
+        return None  # atribut se tiše vrátí jako null
+
+
+class OnlyForOwnerOrAdmin(BasePermission):
+    message = 'Only the owner of the collection or an administrator can read this attribute'
+
+    def has_permission(self, source: typing.Any, info: typing.Any, **kwargs) -> bool:
+        if source is None:
+            return False
+        service_ctx = info.ServiceCtx
+        return service_ctx.Services.CollectionService.CanReadOverview(service_ctx, source.owner_id)
+
+    def on_unauthorized(self):
+        return None  # atribut se tiše vrátí jako null

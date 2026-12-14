@@ -1,6 +1,6 @@
 import types
 from sqlalchemy import select
-from uoishelpers.dataloaders.IDLoader import IDLoader
+from uoishelpers.dataloaders.IDLoader import GLOBAL_ASYNCIO_LOCK, IDLoader
 
 from src.DBDefinitions import CollectionItemModel
 from src.ServiceDefinitions.BaseService import BaseService, ServiceExceptionWithCode
@@ -31,7 +31,10 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
             .where(model.collection_id == collection_id)
             .execution_options(populate_existing=True)
         )
-        rows = (await ctx.session.execute(statement)).scalars().all()
+        # stejný zámek jako loadery: jedna session nesmí běžet souběžně
+        # (např. items a itemsOrdered v jednom dotazu)
+        async with GLOBAL_ASYNCIO_LOCK:
+            rows = (await ctx.session.execute(statement)).scalars().all()
         return sorted(rows, key=_sort_key)
 
     # ---------- nízkoúrovňový zápis pozice ----------
@@ -115,7 +118,7 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
     @classmethod
     async def MoveItem(cls, ctx, entity, new_position: int):
         """Přesune položku na new_position (1..n), ostatní se přeskládají."""
-        item = await cls._load_owned_item(ctx, entity.id)
+        item = await cls._load_owned_item(ctx, entity.id, allow_admin=True)
         cls._ensure_lastchange(entity, item)
         items = await cls.GetOrdered(ctx, item.collection_id)
         if new_position < 1 or new_position > len(items):
@@ -137,7 +140,12 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
 
     # ---------- pomocné ----------
     @classmethod
-    async def _load_owned_item(cls, ctx, item_id):
+    async def _load_owned_item(cls, ctx, item_id, allow_admin: bool = False):
+        """Načte položku a ověří práva k její kolekci.
+
+        allow_admin=True pustí kromě vlastníka i administrátora (přesun);
+        výchozí False znamená jen vlastníka (odebrání).
+        """
         item = None
         if item_id is not None:
             loader = await cls.getLoader(ctx)
@@ -152,7 +160,9 @@ class CollectionItemService(BaseService[IDLoader[CollectionItemModel]]):
             raise ServiceExceptionWithCode(
                 "Collection item not found", code=errors.ITEM_NOT_FOUND, location="_load_owned_item"
             )
-        await ctx.Services.CollectionService.EnsureOwner(ctx, item.collection_id)
+        collections = ctx.Services.CollectionService
+        ensure = collections.EnsureOwnerOrAdmin if allow_admin else collections.EnsureOwner
+        await ensure(ctx, item.collection_id)
         return item
 
     @classmethod

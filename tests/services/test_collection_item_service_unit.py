@@ -62,6 +62,12 @@ async def test_move_item_reorders_and_writes_only_changed_rows(monkeypatch):
         CollectionItemService, "_set_position", classmethod(fake_set_position)
     )
 
+    async def fake_load_owned_item(cls, ctx, item_id, allow_admin=False):
+        return loader.items[item_id]
+
+    monkeypatch.setattr(
+        CollectionItemService, "_load_owned_item", classmethod(fake_load_owned_item)
+    )
 
     class FakeCollectionService:
         @classmethod

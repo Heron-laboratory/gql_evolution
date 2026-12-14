@@ -33,4 +33,5 @@ ERROR_CODES: dict[str, str] = {
     ENTITY_TYPE_CYCLE: "Změna rodiče by vytvořila cyklus ve stromu typů.",
     ENTITY_TYPE_IN_USE: "Typ entity má potomky nebo je použit v položkách kolekcí.",
     ENTITY_TYPE_CONFLICT: "Typ entity mezitím změnil někdo jiný (zastaralý lastchange).",
+    COLLECTION_NOT_OWNER: "Operaci smí provést jen vlastník (u úprav a řazení i administrátor).",
 }

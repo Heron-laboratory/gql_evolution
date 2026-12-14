@@ -18,7 +18,7 @@ from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
 from . import errors
 
-from .permissions import OnlyForOwner
+from .permissions import OnlyForOwner, OnlyForOwnerOrAdmin
 
 CollectionItemGQLModel = typing.Annotated['CollectionItemGQLModel', strawberry.lazy('.CollectionItemGQLModel')]
 CollectionItemInputFilter = typing.Annotated['CollectionItemInputFilter', strawberry.lazy('.CollectionItemGQLModel')]
@@ -41,15 +41,16 @@ class CollectionInputFilter:
         '(projects, grant calls, documents, events, ...) can be put, e.g. "Oblíbené", "Projekty k projednání", '
         '"Dokumenty k přečtení", "Zajímavé grantové výzvy". The collection is private to its owner. '
         'Use this type for the collection as a whole (name, colour, owner); use CollectionItemGQLModel for the '
-        'individual entries and their order.'
+        'individual entries and their order. Administrators may see collection metadata and structure, '
+        'but not the referenced entities.'
     ),
 )
 class CollectionGQLModel(BaseGQLModel):
     LoaderName = 'CollectionModel'
 
-    name: typing.Optional[str] = strawberry.field(default=None, description='Name of the collection, e.g. "Oblíbené"', permission_classes=[OnlyForAuthentized, OnlyForOwner])
-    description: typing.Optional[str] = strawberry.field(default=None, description='Free text description of the purpose of the collection', permission_classes=[OnlyForAuthentized, OnlyForOwner])
-    color: typing.Optional[str] = strawberry.field(default=None, description='Colour of the collection, e.g. "#F5B301"', permission_classes=[OnlyForAuthentized, OnlyForOwner])
+    name: typing.Optional[str] = strawberry.field(default=None, description='Name of the collection, e.g. "Oblíbené"', permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin])
+    description: typing.Optional[str] = strawberry.field(default=None, description='Free text description of the purpose of the collection', permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin])
+    color: typing.Optional[str] = strawberry.field(default=None, description='Colour of the collection, e.g. "#F5B301"', permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin])
     owner_id: typing.Optional[IDType] = strawberry.field(
         default=None,
         description='Id of the user who owns the collection (user_id in the project assignment)',
@@ -64,13 +65,13 @@ class CollectionGQLModel(BaseGQLModel):
     )
     items: typing.Optional[typing.List[CollectionItemGQLModel]] = strawberry.field(
         description='Items of the collection, filterable (use itemsOrdered when the order matters)',
-        permission_classes=[OnlyForAuthentized, OnlyForOwner],
+        permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin],
         resolver=VectorResolver[CollectionItemGQLModel](fkey_field_name='collection_id', whereType=CollectionItemInputFilter),
     )
 
     @strawberry.field(
         description='Items of the collection sorted by their position (1..n); the order is computed by the service',
-        permission_classes=[OnlyForAuthentized, OnlyForOwner],
+        permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin],
     )
     async def items_ordered(self, info: ApplicationInfo) -> typing.Optional[typing.List[CollectionItemGQLModel]]:
         from .CollectionItemGQLModel import CollectionItemGQLModel as ItemModel
@@ -81,7 +82,7 @@ class CollectionGQLModel(BaseGQLModel):
 @strawberry.interface(description='Collection queries')
 class CollectionQuery:
     collection_by_id: typing.Optional[CollectionGQLModel] = strawberry.field(
-        description='Get a collection by id (attributes are visible only to its owner)',
+        description='Get a collection by id (metadata is visible to its owner and administrators)',
         permission_classes=[OnlyForAuthentized],
         resolver=CollectionGQLModel.load_with_loader,
     )

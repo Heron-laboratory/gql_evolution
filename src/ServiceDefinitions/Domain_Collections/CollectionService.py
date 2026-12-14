@@ -5,6 +5,7 @@ from src.ServiceDefinitions.BaseService import BaseService, ServiceExceptionWith
 from src.ServiceDefinitions.ServiceContext import ServiceContext
 from . import errors
 from .helpers import get_user_id, select_by
+from .roles import is_admin
 
 
 class CollectionService(BaseService[IDLoader[CollectionModel]]):
@@ -32,11 +33,36 @@ class CollectionService(BaseService[IDLoader[CollectionModel]]):
         return collection
 
     @classmethod
+    async def EnsureOwnerOrAdmin(cls, ctx, collection_id) -> CollectionModel:
+        """Načte kolekci a ověří, že ji přihlášený uživatel smí upravovat (vlastník nebo administrátor)."""
+        user_id = get_user_id(ctx)
+        collection = None if collection_id is None else await cls.ReadById(ctx, collection_id)
+        if collection is None:
+            raise ServiceExceptionWithCode(
+                "Collection not found", code=errors.COLLECTION_NOT_FOUND, location="EnsureOwnerOrAdmin"
+            )
+        if collection.owner_id != user_id and not is_admin(ctx):
+            raise ServiceExceptionWithCode(
+                "You are neither owner of the collection nor administrator",
+                code=errors.COLLECTION_NOT_OWNER,
+                location="EnsureOwnerOrAdmin",
+            )
+        return collection
+
+    @classmethod
+    def CanReadOverview(cls, ctx, owner_id) -> bool:
+        """Přehled (metadata a struktura, bez entity_id) smí číst vlastník a administrátor."""
+        try:
+            get_user_id(ctx)  # nepřihlášený nesmí nic, ani kdyby nesl roli
+        except ServiceExceptionWithCode:
+            return False
+        return cls.IsOwner(ctx, owner_id) or is_admin(ctx)
+
+    @classmethod
     def IsOwner(cls, ctx, owner_id) -> bool:
         """Vrátí True, pokud je přihlášený uživatel vlastníkem; nepřihlášený = False."""
         try:
             user_id = get_user_id(ctx)  # pokud je to IDType, vezmeme jeho hodnotu
-            print(f"IsOwner: owner_id={owner_id}, user_id={user_id}")
             return owner_id is not None and f'{owner_id}' == f'{user_id}'
         except ServiceExceptionWithCode:
             return False
@@ -49,10 +75,14 @@ class CollectionService(BaseService[IDLoader[CollectionModel]]):
 
     @classmethod
     async def UpdateByOwner(cls, ctx, entity):
-        """Update vlastníkem. Vlastník kolekce se tímto způsobem změnit nedá."""
-        collection = await cls.EnsureOwner(ctx, entity.id)
+        """Update názvu, popisu a barvy vlastníkem nebo administrátorem.
+        Vlastník kolekce se tímto způsobem změnit nedá. Do ``changedby_id`` se
+        zapíše, kdo změnu provedl, aby byl dohledatelný zásah administrátora.
+        """
+        collection = await cls.EnsureOwnerOrAdmin(ctx, entity.id)
         if hasattr(entity, "owner_id"):
             entity.owner_id = collection.owner_id   # vlastníka nelze změnit
+        entity.changedby_id = get_user_id(ctx)
         result = await cls.Update(ctx, entity)
         if result is None:
             raise ServiceExceptionWithCode(

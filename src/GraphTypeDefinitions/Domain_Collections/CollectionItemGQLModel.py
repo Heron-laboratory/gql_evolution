@@ -17,7 +17,7 @@ from src.GraphTypeDefinitions.ApplicationInfo import ApplicationInfo
 from src.GraphTypeDefinitions.BaseGQLModel import BaseGQLModel, IDType, Relation
 from . import errors
 
-from .permissions import OnlyForOwner
+from .permissions import OnlyForOwner, OnlyForOwnerOrAdmin
 
 CollectionGQLModel = typing.Annotated['CollectionGQLModel', strawberry.lazy('.CollectionGQLModel')]
 EntityTypeGQLModel = typing.Annotated['EntityTypeGQLModel', strawberry.lazy('.EntityTypeGQLModel')]
@@ -28,8 +28,6 @@ UserGQLModel = typing.Annotated['UserGQLModel', strawberry.lazy('src.GraphTypeDe
 class CollectionItemInputFilter:
     id: IDType
     collection_id: IDType
-    entity_id: IDType
-    entity_type_id: IDType
     owner_id: IDType
     position: int
 
@@ -49,7 +47,7 @@ class CollectionItemGQLModel(BaseGQLModel):
     collection_id: typing.Optional[IDType] = strawberry.field(
         default=None,
         description='Id of the collection the item belongs to',
-        permission_classes=[OnlyForAuthentized, OnlyForOwner],
+        permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin],
         directives=[Relation(to='CollectionGQLModel')],
     )
     entity_id: typing.Optional[IDType] = strawberry.field(
@@ -61,7 +59,7 @@ class CollectionItemGQLModel(BaseGQLModel):
     entity_type_id: typing.Optional[IDType] = strawberry.field(
         default=None,
         description='Id of the entity type of the inserted entity (code list of entity types)',
-        permission_classes=[OnlyForAuthentized, OnlyForOwner],
+        permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin],
         directives=[Relation(to='EntityTypeGQLModel')],
     )
     owner_id: typing.Optional[IDType] = strawberry.field(
@@ -73,7 +71,7 @@ class CollectionItemGQLModel(BaseGQLModel):
     position: typing.Optional[int] = strawberry.field(
         default=None,
         description='Order of the item in the collection, 1..n without gaps',
-        permission_classes=[OnlyForAuthentized, OnlyForOwner],
+        permission_classes=[OnlyForAuthentized, OnlyForOwnerOrAdmin],
     )
 
     collection: typing.Optional[CollectionGQLModel] = strawberry.field(
@@ -101,7 +99,7 @@ class CollectionItemQuery:
         resolver=CollectionItemGQLModel.load_with_loader,
     )
     collection_item_page: typing.List[CollectionItemGQLModel] = strawberry.field(
-        description='Get a page of collection items, filterable by collection_id, entity_id, entity_type_id, owner_id, position',
+        description='Get a page of collection items, filterable by collection_id, entity_type_id, owner_id, position',
         permission_classes=[OnlyForAuthentized],
         resolver=PageResolver[CollectionItemGQLModel](whereType=CollectionItemInputFilter),
     )
