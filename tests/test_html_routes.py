@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -5,17 +7,18 @@ from main import app
 
 
 @pytest.mark.parametrize(
-    ("route", "title"),
+    ("route", "filename"),
     [
-        ("/voyager", "GraphQL Voyager"),
-        ("/doc", "Live schema"),
-        ("/ui", "Live data"),
-        ("/test", "GraphQL tests"),
+        ("/voyager", "voyager.html"),
+        ("/doc", "liveschema.html"),
+        ("/ui", "livedata.html"),
+        ("/test", "tests.html"),
     ],
 )
-def test_html_routes_serve_pages(route: str, title: str) -> None:
+def test_html_routes_serve_pages(route: str, filename: str) -> None:
     response = TestClient(app).get(route)
+    html_file = Path(__file__).resolve().parents[1] / "src" / "Htmls" / filename
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert f"<title>{title}</title>" in response.text
+    assert response.content == html_file.read_bytes()
